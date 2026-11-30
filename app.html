@@ -1802,6 +1802,36 @@ function pagtoPintar() {
   if (btn && !btn.disabled) btn.textContent = 'Assinar ' + (st.plano === 'anual' ? 'anual — ' + PR.anualTxt + '/ano' : 'mensal — ' + PR.mensalTxt + '/mês') + ' ' + nomeForma;
 }
 function pagtoEscolher(tipo, val) { window.__pg[tipo] = val; pagtoPintar(); }
+// Janela do Pix: valor, QR Code e "Copiar código" logo no topo, sem o cliente precisar rolar a página do Asaas.
+function mostrarPixAssinatura(pix, urlAsaas, plano) {
+  document.getElementById('modal-pix-assinatura')?.remove();
+  const valor = 'R$ ' + Number(pix.valor || 0).toFixed(2).replace('.', ',');
+  const el = document.createElement('div');
+  el.id = 'modal-pix-assinatura';
+  el.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:99999;display:flex;align-items:flex-start;justify-content:center;padding:16px;overflow-y:auto;';
+  el.innerHTML = `
+    <div style="background:#fff;color:#222;border-radius:14px;max-width:380px;width:100%;padding:20px;text-align:center;margin:auto;">
+      <div style="font-size:18px;font-weight:700;margin-bottom:2px;">Pague com Pix</div>
+      <div style="font-size:13px;color:#666;margin-bottom:6px;">ServiDelivery — plano ${plano === 'anual' ? 'anual' : 'mensal'}</div>
+      <div style="font-size:30px;font-weight:800;color:var(--laranja-dark, #C4522E);margin-bottom:10px;">${valor}</div>
+      <img alt="QR Code do Pix" src="data:image/png;base64,${pix.imagem}" style="width:230px;height:230px;max-width:100%;display:block;margin:0 auto 12px;border:1px solid #eee;border-radius:10px;">
+      <button id="pix-copiar" type="button" class="btn btn-laranja" style="width:100%;margin-bottom:10px;">Copiar código Pix</button>
+      <div style="font-size:13px;color:#555;line-height:1.45;margin-bottom:12px;">No aplicativo do seu banco, escolha <b>Pix</b> e leia o QR Code, ou escolha <b>Pix Copia e Cola</b> e cole o código.</div>
+      <div style="font-size:12px;color:#0F6E56;background:#E1F5EE;border-radius:8px;padding:8px;margin-bottom:12px;">Quando o pagamento cair, esta tela confirma sozinha.</div>
+      <a href="${urlAsaas}" target="_blank" rel="noopener" style="display:block;font-size:12px;color:#888;text-decoration:underline;margin-bottom:10px;">Abrir a página do pagamento</a>
+      <button id="pix-fechar" type="button" class="btn btn-outline" style="width:100%;">Fechar</button>
+    </div>`;
+  document.body.appendChild(el);
+  document.getElementById('pix-fechar').onclick = () => el.remove();
+  document.getElementById('pix-copiar').onclick = async function () {
+    let ok = false;
+    try { await navigator.clipboard.writeText(pix.payload); ok = true; } catch (e) {}
+    if (!ok) {
+      try { const t = document.createElement('textarea'); t.value = pix.payload; t.style.cssText = 'position:fixed;opacity:0;'; document.body.appendChild(t); t.select(); ok = document.execCommand('copy'); t.remove(); } catch (e) {}
+    }
+    this.textContent = ok ? 'Código copiado ✓ Cole no app do seu banco' : 'Não consegui copiar — leia o QR Code';
+  };
+}
 function pagtoContinuar(btn) {
   const st = window.__pg;
   iniciarAssinaturaDireto(st.plano, btn, st.forma === 'pix' ? 'pix_so' : st.forma);
@@ -5559,7 +5589,7 @@ async function iniciarAssinaturaDireto(plano, btnEl, metodo) {
 
   const textoOriginal = btnEl ? btnEl.textContent : '';
   if (btnEl) { btnEl.textContent = metodo === 'cartao' ? 'Abrindo pagamento no cartão...' : 'Gerando link de pagamento...'; btnEl.disabled = true; }
-  const janelaPag = abrirJanelaPagamento();
+  const janelaPag = (escolhaPagamentoNovoAtiva() && metodo === 'pix_so') ? null : abrirJanelaPagamento();
   try {
     const resp = await fetch('/api/criar-cobranca', {
       method: 'POST',
@@ -5578,6 +5608,12 @@ async function iniciarAssinaturaDireto(plano, btnEl, metodo) {
       fecharJanelaPagamento(janelaPag);
       toast('Erro ao gerar pagamento: ' + (data.error || 'tente novamente'), 'erro');
       if (btnEl) { btnEl.textContent = textoOriginal; btnEl.disabled = false; }
+      return;
+    }
+    if (escolhaPagamentoNovoAtiva() && metodo === 'pix_so' && data.pix) {
+      mostrarPixAssinatura(data.pix, data.checkoutUrl, plano);
+      if (btnEl) { btnEl.textContent = textoOriginal; btnEl.disabled = false; }
+      esperarPagamentoConfirmar(r => r.plano_ativo === true);
       return;
     }
     const abriuOutraAba = irParaPagamento(data.checkoutUrl, janelaPag, r => r.plano_ativo === true);
