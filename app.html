@@ -1757,9 +1757,8 @@ function pararAutoRefresh() {
 // Chave do número de Comandas corrigido: por enquanto só a loja Demo. Para liberar para todas, troque o return por !!r.
 function badgeComandasNovoAtivo(r) { return !!(r && r.slug === 'servidelivery-demo'); }
 
-// Chave da tela única de pagamento (plano + Pix / Cartão de crédito / Boleto na mesma tela): por enquanto só a loja Demo.
-// Para liberar para todas, troque o return por !!restauranteAtual.
-function escolhaPagamentoNovoAtiva() { return !!(restauranteAtual && restauranteAtual.slug === 'servidelivery-demo'); }
+// Tela única de pagamento (plano + Pix / Cartão de crédito / Boleto na mesma tela): liberada para todas as lojas em 30/11/2026.
+function escolhaPagamentoNovoAtiva() { return !!restauranteAtual; }
 
 // Tela única de assinatura: o dono escolhe o plano e a forma de pagamento na MESMA tela e toca num botão só.
 window.__pg = window.__pg || { plano: 'mensal', forma: 'cartao' };
