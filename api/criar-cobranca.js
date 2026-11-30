@@ -116,6 +116,19 @@ export default async function handler(req, res) {
     const paysData = await paysResp.json();
     const checkoutUrl = paysData?.data?.[0]?.invoiceUrl || null;
 
+    // Pix só: pede o QR Code ao Asaas pra mostrarmos já no topo da nossa tela (sem o cliente rolar a página).
+    // Se der qualquer problema aqui, segue sem isso e o sistema abre a página do Asaas como antes.
+    let pix = null;
+    if (metodo === 'pix_so' && paysData?.data?.[0]?.id) {
+      try {
+        const qrResp = await fetch(`${ASAAS_BASE}/payments/${paysData.data[0].id}/pixQrCode`, { headers: { 'access_token': ASAAS_KEY } });
+        const qr = await qrResp.json();
+        if (qrResp.ok && qr && qr.payload && qr.encodedImage) {
+          pix = { payload: qr.payload, imagem: qr.encodedImage, valor: paysData.data[0].value, vencimento: paysData.data[0].dueDate || null };
+        }
+      } catch (e) { pix = null; }
+    }
+
     if (!checkoutUrl) {
       return res.status(500).json({ error: 'Assinatura criada, mas não foi possível obter o link de pagamento' });
     }
@@ -134,7 +147,7 @@ export default async function handler(req, res) {
       }).catch(() => {}); // não trava o fluxo de pagamento se isso falhar
     }
 
-    return res.status(200).json({ ok: true, checkoutUrl, subscriptionId: subData.id });
+    return res.status(200).json({ ok: true, checkoutUrl, subscriptionId: subData.id, pix });
   } catch (e) {
     await reportarErro(e, 'criar-cobranca');
     return res.status(500).json({ error: 'Erro interno', detalhe: e.message });
