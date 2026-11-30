@@ -1756,6 +1756,57 @@ function pararAutoRefresh() {
 
 // Chave do número de Comandas corrigido: por enquanto só a loja Demo. Para liberar para todas, troque o return por !!r.
 function badgeComandasNovoAtivo(r) { return !!(r && r.slug === 'servidelivery-demo'); }
+
+// Chave da tela única de pagamento (plano + Pix / Cartão de crédito / Boleto na mesma tela): por enquanto só a loja Demo.
+// Para liberar para todas, troque o return por !!restauranteAtual.
+function escolhaPagamentoNovoAtiva() { return !!(restauranteAtual && restauranteAtual.slug === 'servidelivery-demo'); }
+
+// Tela única de assinatura: o dono escolhe o plano e a forma de pagamento na MESMA tela e toca num botão só.
+window.__pg = window.__pg || { plano: 'mensal', forma: 'cartao' };
+function pagtoSelecaoHtml(PR) {
+  window.__pgPR = { mensalTxt: PR.mensalTxt, anualTxt: PR.anualTxt };
+  const caixa = (tipo, val, linha1, linha2) => `<button type="button" data-pg-${tipo}="${val}" onclick="pagtoEscolher('${tipo}','${val}')" style="flex:1;padding:12px 6px;border-radius:10px;font-size:14px;font-weight:600;cursor:pointer;line-height:1.3;font-family:inherit;">${linha1}${linha2 ? '<div style="font-size:13px;font-weight:700;margin-top:2px;">' + linha2 + '</div>' : ''}</button>`;
+  return `
+    <div style="font-size:13px;font-weight:700;margin:14px 0 6px;">1. Escolha o plano</div>
+    <div style="display:flex;gap:8px;">
+      ${caixa('plano', 'mensal', 'Mensal', PR.mensalTxt + '/mês')}
+      ${caixa('plano', 'anual', 'Anual', PR.anualTxt + '/ano')}
+    </div>
+    <div style="font-size:13px;font-weight:700;margin:16px 0 6px;">2. Escolha como pagar</div>
+    <div style="display:flex;gap:8px;">
+      ${caixa('forma', 'pix', 'Pix')}
+      ${caixa('forma', 'cartao', 'Cartão de crédito')}
+      ${caixa('forma', 'boleto', 'Boleto')}
+    </div>
+    <div id="pg-explica" style="font-size:12.5px;color:var(--texto-muted);line-height:1.45;margin:10px 0 14px;min-height:36px;"></div>
+    <button id="pg-continuar" type="button" class="btn btn-laranja" style="width:100%;" onclick="pagtoContinuar(this)"></button>
+    <div style="font-size:11px;color:var(--texto-muted);margin-top:8px;text-align:center;">A cobrança só é criada quando você toca no botão acima.</div>`;
+}
+function pagtoPintar() {
+  const st = window.__pg, PR = window.__pgPR || {};
+  document.querySelectorAll('[data-pg-plano],[data-pg-forma]').forEach(b => {
+    const on = (b.dataset.pgPlano && b.dataset.pgPlano === st.plano) || (b.dataset.pgForma && b.dataset.pgForma === st.forma);
+    b.style.border = on ? '2px solid var(--laranja, #C4522E)' : '2px solid var(--creme-borda, #ddd)';
+    b.style.background = on ? 'var(--laranja-light, #FFF1E6)' : '#fff';
+    b.style.color = on ? 'var(--laranja-dark, #C4522E)' : 'var(--texto, #333)';
+  });
+  const periodo = st.plano === 'anual' ? 'todo ano' : 'todo mês';
+  const explica = {
+    pix: 'Você paga por Pix (QR Code ou "copia e cola"). A cobrança chega ' + periodo + ' e você paga quando ela chegar.',
+    cartao: 'Você digita o cartão uma vez e a cobrança é feita sozinha ' + periodo + '. Sem esquecer de pagar.',
+    boleto: 'Você recebe o boleto ' + periodo + ' e paga no banco ou no aplicativo do banco.'
+  };
+  const ex = document.getElementById('pg-explica'); if (ex) ex.textContent = explica[st.forma] || '';
+  const nomeForma = { pix: 'no Pix', cartao: 'no cartão de crédito', boleto: 'no boleto' }[st.forma];
+  const btn = document.getElementById('pg-continuar');
+  if (btn && !btn.disabled) btn.textContent = 'Assinar ' + (st.plano === 'anual' ? 'anual — ' + PR.anualTxt + '/ano' : 'mensal — ' + PR.mensalTxt + '/mês') + ' ' + nomeForma;
+}
+function pagtoEscolher(tipo, val) { window.__pg[tipo] = val; pagtoPintar(); }
+function pagtoContinuar(btn) {
+  const st = window.__pg;
+  iniciarAssinaturaDireto(st.plano, btn, st.forma === 'pix' ? 'pix_so' : st.forma);
+}
+
 async function atualizarBadgeComandasPendentes() {
   const badge = document.getElementById('badge-comandas-pendentes');
   if (!badge || !restauranteAtual) return;
@@ -3615,6 +3666,14 @@ async function renderMensalidade() {
   const PR = pr;
   const nomesPlano = { mensal: `Mensal — ${pr.mensalTxt}/mês`, anual: `Anual — ${pr.anualTxt}/ano` };
 
+  const btnsAss = escolhaPagamentoNovoAtiva() ? pagtoSelecaoHtml(PR) : `
+      <div style="font-size:12px;color:var(--texto-muted);margin:8px 0 2px;">💳 <b>Cartão automático</b>: você digita o cartão uma vez e a cobrança é feita sozinha, sem esquecer de pagar.</div>
+      <button class="btn btn-laranja" style="margin-top:6px;" onclick="iniciarAssinatura('mensal', this, 'cartao')">💳 Mensal no cartão — ${PR.mensalTxt}/mês</button>
+      <button class="btn btn-outline" style="margin-top:8px;" onclick="iniciarAssinatura('anual', this, 'cartao')">💳 Anual no cartão — ${PR.anualTxt}/ano</button>
+      <div style="font-size:12px;color:var(--texto-muted);margin:14px 0 2px;">Ou pague por Pix ou boleto (você paga todo mês):</div>
+      <button class="btn btn-outline" style="margin-top:6px;" onclick="iniciarAssinatura('mensal', this, 'pix')">Pix/boleto — mensal ${PR.mensalTxt}</button>
+      <button class="btn btn-outline" style="margin-top:8px;" onclick="iniciarAssinatura('anual', this, 'pix')">Pix/boleto — anual ${PR.anualTxt}</button>
+  `;
   let statusHtml = '';
   if (r.plano_ativo) {
     const diasCobranca = r.proxima_cobranca ? Math.ceil((new Date(r.proxima_cobranca) - new Date()) / 86400000) : null;
@@ -3628,22 +3687,12 @@ async function renderMensalidade() {
     statusHtml = `
       <div style="display:inline-block;background:var(--laranja-light);color:var(--laranja-dark);padding:5px 14px;border-radius:20px;font-size:13px;font-weight:600;margin-bottom:16px;">🎁 Teste grátis</div>
       <div class="form-group"><label>Dias restantes de teste</label><div style="font-size:15px;font-weight:600;">${st.diasRestantes} dia${st.diasRestantes===1?'':'s'}</div></div>
-      <div style="font-size:12px;color:var(--texto-muted);margin:8px 0 2px;">💳 <b>Cartão automático</b>: você digita o cartão uma vez e a cobrança é feita sozinha, sem esquecer de pagar.</div>
-      <button class="btn btn-laranja" style="margin-top:6px;" onclick="iniciarAssinatura('mensal', this, 'cartao')">💳 Mensal no cartão — ${PR.mensalTxt}/mês</button>
-      <button class="btn btn-outline" style="margin-top:8px;" onclick="iniciarAssinatura('anual', this, 'cartao')">💳 Anual no cartão — ${PR.anualTxt}/ano</button>
-      <div style="font-size:12px;color:var(--texto-muted);margin:14px 0 2px;">Ou pague por Pix ou boleto (você paga todo mês):</div>
-      <button class="btn btn-outline" style="margin-top:6px;" onclick="iniciarAssinatura('mensal', this, 'pix')">Pix/boleto — mensal ${PR.mensalTxt}</button>
-      <button class="btn btn-outline" style="margin-top:8px;" onclick="iniciarAssinatura('anual', this, 'pix')">Pix/boleto — anual ${PR.anualTxt}</button>
+      ${btnsAss}
     `;
   } else {
     statusHtml = `
       <div style="display:inline-block;background:#FBEAE7;color:#C0392B;padding:5px 14px;border-radius:20px;font-size:13px;font-weight:600;margin-bottom:16px;">⏳ Sem assinatura ativa</div>
-      <div style="font-size:12px;color:var(--texto-muted);margin:8px 0 2px;">💳 <b>Cartão automático</b>: você digita o cartão uma vez e a cobrança é feita sozinha, sem esquecer de pagar.</div>
-      <button class="btn btn-laranja" style="margin-top:6px;" onclick="iniciarAssinatura('mensal', this, 'cartao')">💳 Mensal no cartão — ${PR.mensalTxt}/mês</button>
-      <button class="btn btn-outline" style="margin-top:8px;" onclick="iniciarAssinatura('anual', this, 'cartao')">💳 Anual no cartão — ${PR.anualTxt}/ano</button>
-      <div style="font-size:12px;color:var(--texto-muted);margin:14px 0 2px;">Ou pague por Pix ou boleto (você paga todo mês):</div>
-      <button class="btn btn-outline" style="margin-top:6px;" onclick="iniciarAssinatura('mensal', this, 'pix')">Pix/boleto — mensal ${PR.mensalTxt}</button>
-      <button class="btn btn-outline" style="margin-top:8px;" onclick="iniciarAssinatura('anual', this, 'pix')">Pix/boleto — anual ${PR.anualTxt}</button>
+      ${btnsAss}
     `;
   }
 
@@ -3654,6 +3703,7 @@ async function renderMensalidade() {
     </div>
     ${escolhaPlanoHtml(r)}
   `;
+  if (escolhaPagamentoNovoAtiva() && document.getElementById('pg-continuar')) pagtoPintar();
 }
 
 // ===== ESCOLHA DO PLANO (Simples / Completo) — lojas novas e a Demo =====
@@ -5554,7 +5604,9 @@ function mostrarBannerTrial(dias) {
   const banner = document.createElement('div');
   banner.id = 'trial-banner';
   banner.style.cssText = 'background:#FFF1E6;color:#C4522E;font-size:13px;text-align:center;padding:10px 16px;font-weight:500;';
-  banner.innerHTML = `🎁 Teste grátis: <strong>${dias} dia${dias===1?'':'s'} restante${dias===1?'':'s'}</strong> · <a href="#" onclick="iniciarAssinatura('mensal', this, 'cartao'); return false;" style="color:#C4522E;text-decoration:underline;font-weight:600;">Assinar mensal no cartão</a> · <a href="#" onclick="iniciarAssinatura('anual', this, 'cartao'); return false;" style="color:#C4522E;text-decoration:underline;font-weight:600;">Assinar anual no cartão (+ cardápio grátis)</a>`;
+  banner.innerHTML = escolhaPagamentoNovoAtiva()
+    ? `🎁 Teste grátis: <strong>${dias} dia${dias===1?'':'s'} restante${dias===1?'':'s'}</strong> · <a href="#" onclick="irPara('mensalidade'); return false;" style="color:#C4522E;text-decoration:underline;font-weight:600;">Assinar agora (Pix, cartão ou boleto)</a>`
+    : `🎁 Teste grátis: <strong>${dias} dia${dias===1?'':'s'} restante${dias===1?'':'s'}</strong> · <a href="#" onclick="iniciarAssinatura('mensal', this, 'cartao'); return false;" style="color:#C4522E;text-decoration:underline;font-weight:600;">Assinar mensal no cartão</a> · <a href="#" onclick="iniciarAssinatura('anual', this, 'cartao'); return false;" style="color:#C4522E;text-decoration:underline;font-weight:600;">Assinar anual no cartão (+ cardápio grátis)</a>`;
   document.querySelector('.topbar').after(banner);
 }
 
@@ -5572,12 +5624,14 @@ function mostrarBloqueioTrial() {
       <div style="font-size:14px;color:var(--texto-muted);margin-bottom:28px;max-width:360px;">
         Assine agora pra voltar a acessar o painel e seu cardápio voltar a receber pedidos.
       </div>
+      ${escolhaPagamentoNovoAtiva() ? `<div style="width:100%;max-width:420px;text-align:left;margin-bottom:14px;">${pagtoSelecaoHtml(PR)}</div>` : `
       <div style="font-size:12px;color:var(--texto-muted);margin-bottom:8px;max-width:340px;">💳 <b>Cartão automático</b>: digite o cartão uma vez e a cobrança é feita sozinha.</div>
       <button onclick="iniciarAssinatura('mensal', this, 'cartao')" style="background:var(--laranja);color:#fff;border:none;text-decoration:none;padding:13px 28px;border-radius:10px;font-size:14px;font-weight:600;margin-bottom:10px;cursor:pointer;">💳 Mensal no cartão — ${PR.mensalTxt}/mês</button>
       <button onclick="iniciarAssinatura('anual', this, 'cartao')" style="background:none;border:1px solid var(--laranja);color:var(--laranja);padding:11px 24px;border-radius:10px;font-size:13px;font-weight:600;margin-bottom:14px;cursor:pointer;">💳 Anual no cartão — ${PR.anualTxt}/ano</button>
       <div style="font-size:12px;color:var(--texto-muted);margin-bottom:8px;">Ou pague por Pix/boleto (todo mês):</div>
       <button onclick="iniciarAssinatura('mensal', this, 'pix')" style="background:none;border:1px solid var(--creme-borda);color:var(--texto-muted);padding:9px 20px;border-radius:10px;font-size:12px;font-weight:600;margin-bottom:8px;cursor:pointer;">Pix/boleto — mensal ${PR.mensalTxt}</button>
       <button onclick="iniciarAssinatura('anual', this, 'pix')" style="background:none;border:1px solid var(--creme-borda);color:var(--texto-muted);padding:9px 20px;border-radius:10px;font-size:12px;font-weight:600;margin-bottom:14px;cursor:pointer;">Pix/boleto — anual ${PR.anualTxt}</button>
+      `}
       ${podeUsarGraca ? `
         <button onclick="ativarGracaProvisoria()" style="background:none;border:none;color:var(--texto-muted);font-size:12px;text-decoration:underline;margin-bottom:14px;cursor:pointer;">
           🕐 Já sou assinante — liberar acesso por 24h pra resolver o pagamento
@@ -5586,6 +5640,7 @@ function mostrarBloqueioTrial() {
       <button onclick="db.auth.signOut().then(()=>location.reload())" style="background:none;border:1px solid var(--creme-borda);color:var(--texto-muted);padding:11px 24px;border-radius:10px;font-size:13px;cursor:pointer;">Sair da conta</button>
     </div>
   `;
+  if (escolhaPagamentoNovoAtiva() && document.getElementById('pg-continuar')) pagtoPintar();
 }
 
 async function ativarGracaProvisoria() {
