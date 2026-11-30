@@ -22,12 +22,13 @@ export default async function handler(req, res) {
 
     // Teste sem efeito: mostra por qual caminho o pedido passaria (não cria nada na Asaas)
     if (req.body && req.body.teste === 'seco') {
-      return res.status(200).json({ teste: true, caminho: metodo === 'cartao' ? 'cartao' : (metodo === 'pix' ? 'pix' : 'bloqueado'), metodoRecebido: metodo || null });
+      return res.status(200).json({ teste: true, caminho: ['cartao','pix','pix_so','boleto'].includes(metodo) ? metodo : 'bloqueado', metodoRecebido: metodo || null });
     }
 
+    // Formas: cartao = só cartão; pix_so = só Pix; boleto = só boleto; pix = (tela antiga) cliente escolhe Pix ou boleto.
     // Trava de segurança: o pedido precisa dizer se é cartão ou Pix/boleto. Sem isso, não cria nada
     // (evita gerar boleto sem o cliente escolher boleto).
-    if (metodo !== 'cartao' && metodo !== 'pix') {
+    if (!['cartao', 'pix', 'pix_so', 'boleto'].includes(metodo)) {
       return res.status(400).json({ error: 'Página desatualizada. Aperte Ctrl + F5 e tente de novo.', metodoRecebido: metodo || null });
     }
 
@@ -94,7 +95,7 @@ export default async function handler(req, res) {
       headers: { 'Content-Type': 'application/json', 'access_token': ASAAS_KEY },
       body: JSON.stringify({
         customer: customerId,
-        billingType: metodo === 'cartao' ? 'CREDIT_CARD' : 'UNDEFINED', // cartão = só cartão; pix = cliente escolhe Pix ou boleto
+        billingType: ({ cartao: 'CREDIT_CARD', pix_so: 'PIX', boleto: 'BOLETO' })[metodo] || 'UNDEFINED', // pix (tela antiga) = cliente escolhe Pix ou boleto
         value: valor,
         nextDueDate: hoje,
         cycle: ciclo,
@@ -104,7 +105,8 @@ export default async function handler(req, res) {
     });
     const subData = await subResp.json();
     if (!subResp.ok) {
-      return res.status(500).json({ error: 'Erro ao criar assinatura na Asaas', detalhe: subData });
+      const msgForma = metodo === 'pix_so' ? 'Não foi possível gerar o Pix agora. Tente o boleto ou o cartão, ou fale com o suporte.' : 'Erro ao criar assinatura na Asaas';
+      return res.status(500).json({ error: msgForma, detalhe: subData });
     }
 
     // 3. Busca a primeira cobrança gerada pra pegar o link de pagamento
