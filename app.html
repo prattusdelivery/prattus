@@ -5153,6 +5153,7 @@ async function carregarPublico(restId) {
 
   // Itens
   todosItensPublico = itens || [];
+  categoriasPublico = cats || [];
   renderItensPublico(itens||[]);
   carregarRankingPublico(rest.id).then(renderRankingHome);
 
@@ -6442,6 +6443,7 @@ let cupomAplicado = null;
 
 function selecionarModo(modo) {
   modoAtual = modo;
+  try { if (restPublico && pagtoEntregaRestrito(restPublico)) garantirOpcaoPixCorreta(); } catch (e) {}
   ['delivery','retirada','local'].forEach(m => {
     document.getElementById('modo-'+m)?.classList.remove('ativo');
   });
@@ -6684,6 +6686,43 @@ let chavePixCache = null;
 var pagEntregaAberto = null;
 
 // Quais formas de pagamento o restaurante deixou ligadas (valores vazios = comportamento antigo)
+// Na ENTREGA, só Pix na chave e dinheiro (opção por loja: avisos_whatsapp.entrega_so_pix_dinheiro). Retirada e mesa seguem com todas as formas.
+function pagtoEntregaRestrito(r) { return !!(r && r.avisos_whatsapp && r.avisos_whatsapp.entrega_so_pix_dinheiro === true); }
+
+// Mensagem do WhatsApp com os itens separados em LANCHES e BEBIDAS (opção por loja: avisos_whatsapp.msg_whats_separada)
+function msgWhatsSeparadaAtiva(r) { return !!(r && r.avisos_whatsapp && r.avisos_whatsapp.msg_whats_separada === true); }
+var categoriasPublico = [];
+function montarItensWhatsSeparado(carr) {
+  const brl = v => 'R$ ' + v.toFixed(2).replace('.', ',');
+  const sep = '━━━━━━━━━━━━';
+  const achar = i => todosItensPublico.find(x => x.id === i.id);
+  const ehBebida = i => {
+    const it = achar(i);
+    const cat = it && categoriasPublico.find(c => c.id === it.categoria_id);
+    return !!(cat && /bebida/i.test(cat.nome || ''));
+  };
+  const linhasItem = i => {
+    const it = achar(i);
+    const gruposMult = (it && Array.isArray(it.opcoes) ? it.opcoes : []).filter(g => g.tipo === 'multipla').map(g => g.nome + ': ');
+    let t = '*' + i.qtd + 'x* ' + i.nome;
+    if (i.resgate) t += ' — 🎁 GRÁTIS (resgate fidelidade)';
+    String(i.variacao || '').split(' · ').filter(Boolean).forEach(p => { t += '\n     ▪ ' + p; });
+    String(i.obs || '').split(' · ').filter(Boolean).forEach(p => {
+      t += gruposMult.some(g => p.startsWith(g)) ? '\n     ➕ ' + p : '\n     📝 *' + p + '*';
+    });
+    return t;
+  };
+  const bloco = (emoji, titulo, lista) => {
+    if (!lista.length) return '';
+    const n = lista.reduce((s, i) => s + i.qtd, 0);
+    const tot = lista.reduce((s, i) => s + (i.resgate ? 0 : parseFloat(i.preco) * i.qtd), 0);
+    return sep + '\n' + emoji + ' *' + titulo + ' (' + n + ')* — ' + brl(tot) + '\n' + sep + '\n' + lista.map(linhasItem).join('\n\n') + '\n\n';
+  };
+  const bebidas = carr.filter(ehBebida);
+  const lanches = carr.filter(i => !ehBebida(i));
+  return bloco('🌭', 'LANCHES', lanches) + bloco('🥤', 'BEBIDAS', bebidas);
+}
+
 function opcoesPagamento(r) {
   const simples = planoSimplesLoja(r); // plano Simples não tem Pix/cartão online (Mercado Pago)
   const online = !!r.pix_online_ativo && !simples && mpLiberado(r);
@@ -6750,6 +6789,7 @@ async function garantirOpcaoPixCorreta() {
   const box = document.getElementById('lista-pagamento');
   if (!sel || !box || !restPublico) return;
   const op = opcoesPagamento(restPublico);
+  if (modoAtual === 'delivery' && pagtoEntregaRestrito(restPublico)) { op.maquininha = false; op.pixMaq = false; op.cartaoAuto = false; }
   const grupoAgora = op.pixAuto || op.pixManual || op.cartaoAuto;
   const permitido = { 'Pix online': op.pixAuto, 'Cartão online': op.cartaoAuto, 'Pix': op.pixManual, 'Cartão na entrega': op.maquininha, 'Pix na maquininha': op.pixMaq, 'Dinheiro': true };
   if (sel.value && !permitido[sel.value]) sel.value = '';
@@ -6775,7 +6815,7 @@ async function garantirOpcaoPixCorreta() {
       <div style="border:1.5px solid var(--creme-borda);border-radius:12px;overflow:hidden;">
         <div style="background:var(--creme);padding:12px;">
           <div style="font-size:15px;font-weight:700;">Como você prefere pagar?</div>
-          <div style="font-size:12px;color:var(--texto-muted);">Pague na hora que o pedido chegar ou for retirado</div>
+          <div style="font-size:12px;color:var(--texto-muted);">${(modoAtual === 'delivery' && pagtoEntregaRestrito(restPublico)) ? 'Na entrega o pagamento é pelo Pix ou em dinheiro' : 'Pague na hora que o pedido chegar ou for retirado'}</div>
         </div>
         ${op.maquininha ? linha('Cartão na entrega', cartaoIcone, 'Cartão', 'Maquininha na entrega ou retirada') : ''}
         ${op.pixMaq ? linha('Pix na maquininha', pixIcone, 'Pix na maquininha', 'Você paga pelo Pix na hora que chegar') : ''}
@@ -7141,6 +7181,7 @@ async function finalizarPedidoInterno() {
   const telefone = document.getElementById('ped-telefone').value;
   const pagamento = document.getElementById('ped-pagamento').value;
   if (!pagamento) { toast('Escolha a forma de pagamento.', 'erro'); return; }
+  if (modoAtual === 'delivery' && pagtoEntregaRestrito(restPublico) && !['Pix', 'Pix online', 'Dinheiro'].includes(pagamento)) { toast('Na entrega, o pagamento é só por Pix ou dinheiro. Escolha uma dessas formas.', 'erro'); garantirOpcaoPixCorreta(); return; }
   const troco = pagamento === 'Dinheiro' ? document.getElementById('ped-troco').value : '';
   const obs = document.getElementById('ped-obs').value;
 
@@ -7316,7 +7357,7 @@ async function finalizarPedidoInterno() {
     `*Telefone:* ${telefone}\n` +
     (modoAtual === 'delivery' ? `*Endereço:* ${endereco}, ${bairro}${referencia ? '\n*Referência:* '+referencia : ''}\n` : '') +
     (agendamento ? `*Agendado para:* ${agendamento}\n` : '') +
-    `\n*Itens:*\n${itensMsg}\n\n` +
+    (msgWhatsSeparadaAtiva(restPublico) ? `\n${montarItensWhatsSeparado(carrinho)}━━━━━━━━━━━━\n` : `\n*Itens:*\n${itensMsg}\n\n`) +
     `*Subtotal:* R$ ${sub.toFixed(2).replace('.',',')}\n` +
     (frete > 0 ? `*Frete:* R$ ${frete.toFixed(2).replace('.',',')}\n` : '') +
     (descontoAtual > 0 ? `*Desconto (cupom):* - R$ ${descontoAtual.toFixed(2).replace('.',',')}\n` : '') +
@@ -7324,7 +7365,7 @@ async function finalizarPedidoInterno() {
     `*Total:* R$ ${total.toFixed(2).replace('.',',')}\n` +
     `*Pagamento:* ${pagamento}${troco ? ' (troco para R$ '+parseFloat(troco).toFixed(2)+')' : ''}\n` +
     (pagamento === 'Pix' ? `⚠️ *CONFIRME o comprovante do Pix com o cliente antes de liberar o pedido!*\n` : '') +
-    (obs ? `*Obs:* ${obs}\n` : '') +
+    (obs ? (msgWhatsSeparadaAtiva(restPublico) ? `\n📝 *Obs do pedido:* ${obs}\n` : `*Obs:* ${obs}\n`) : '') +
     (linkAcomp ? `\nAcompanhar pedido: ${linkAcomp}` : '') +
     (linkRecibo ? `\nRecibo: ${linkRecibo}` : '')
   );
