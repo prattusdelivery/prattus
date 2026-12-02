@@ -6689,8 +6689,9 @@ var pagEntregaAberto = null;
 // Na ENTREGA, só Pix na chave e dinheiro (opção por loja: avisos_whatsapp.entrega_so_pix_dinheiro). Retirada e mesa seguem com todas as formas.
 function pagtoEntregaRestrito(r) { return !!(r && r.avisos_whatsapp && r.avisos_whatsapp.entrega_so_pix_dinheiro === true); }
 
-// Mensagem do WhatsApp com os itens separados em LANCHES e BEBIDAS (opção por loja: avisos_whatsapp.msg_whats_separada)
-function msgWhatsSeparadaAtiva(r) { return !!(r && r.avisos_whatsapp && r.avisos_whatsapp.msg_whats_separada === true); }
+// Mensagem do WhatsApp com os itens separados em COMIDAS e BEBIDAS. Vale para TODAS as lojas; a loja só volta ao formato antigo se avisos_whatsapp.msg_whats_separada for false.
+// Na loja com avisos_whatsapp.msg_whats_lanches = true, o bloco de comida se chama LANCHES (Dog Ki-Delícia).
+function msgWhatsSeparadaAtiva(r) { return !!r && !(r.avisos_whatsapp && r.avisos_whatsapp.msg_whats_separada === false); }
 var categoriasPublico = [];
 function montarItensWhatsSeparado(carr) {
   const brl = v => 'R$ ' + v.toFixed(2).replace('.', ',');
@@ -6720,7 +6721,8 @@ function montarItensWhatsSeparado(carr) {
   };
   const bebidas = carr.filter(ehBebida);
   const lanches = carr.filter(i => !ehBebida(i));
-  return bloco('🌭', 'LANCHES', lanches) + bloco('🥤', 'BEBIDAS', bebidas);
+  const rotuloLanches = !!(restPublico && restPublico.avisos_whatsapp && restPublico.avisos_whatsapp.msg_whats_lanches === true);
+  return (rotuloLanches ? bloco('🌭', 'LANCHES', lanches) : bloco('🍽️', 'COMIDAS', lanches)) + bloco('🥤', 'BEBIDAS', bebidas);
 }
 
 function opcoesPagamento(r) {
