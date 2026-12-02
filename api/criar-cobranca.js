@@ -129,9 +129,8 @@ export default async function handler(req, res) {
 
     // NÃO ACUMULAR PENDÊNCIAS: se a loja ainda NUNCA pagou, reaproveita a cobrança pendente igual (mesma forma e valor)
     // e cancela as pendentes antigas diferentes. Quem já pagou alguma vez (ou tem plano ativo) não é mexido.
-    // Por enquanto só na loja Demo (depois liberado para todas).
     let subData = null, paysData = null;
-    const reusoLiberado = restData[0].slug === 'servidelivery-demo' && restData[0].plano_ativo !== true;
+    const reusoLiberado = restData[0].plano_ativo !== true;
     if (reusoLiberado) {
       try {
         const H = { 'access_token': ASAAS_KEY };
