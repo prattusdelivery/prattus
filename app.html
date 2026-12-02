@@ -2650,7 +2650,7 @@ async function carregarRestaurante() {
     if (meuPapel === 'dono') {
       if (st.trial) mostrarBannerTrial(st.diasRestantes);
       else if (data.proxima_cobranca) {
-        const diasParaCobranca = Math.ceil((new Date(data.proxima_cobranca) - new Date()) / 86400000);
+        const diasParaCobranca = avisoUltimoDiaAtivo(data) ? diasAteCobranca(data.proxima_cobranca) : Math.ceil((new Date(data.proxima_cobranca) - new Date()) / 86400000);
         if (diasParaCobranca >= 0 && diasParaCobranca <= 5) mostrarBannerCobranca(diasParaCobranca);
       }
     }
@@ -5530,7 +5530,7 @@ function esperarPagamentoConfirmar(teste) {
     n++;
     if (n > 150 || !restauranteAtual) { clearInterval(__pollPagamento); __pollPagamento = null; return; } // 150 x 8 s = 20 min
     try {
-      const { data } = await db.from('restaurantes').select('plano_ativo,plano_painel').eq('id', restauranteAtual.id).maybeSingle();
+      const { data } = await db.from('restaurantes').select('plano_ativo,plano_painel,proxima_cobranca').eq('id', restauranteAtual.id).maybeSingle();
       if (data && teste(data)) {
         clearInterval(__pollPagamento); __pollPagamento = null;
         toast('Pagamento confirmado! Obrigado.', 'ok');
@@ -5624,7 +5624,63 @@ async function iniciarAssinaturaDireto(plano, btnEl, metodo) {
   }
 }
 
+// Aviso do último dia da mensalidade (por enquanto só na loja Demo)
+function avisoUltimoDiaAtivo(r) { return !!(r && r.slug === 'servidelivery-demo'); }
+function diasAteCobranca(iso) {
+  const d = new Date(iso), h = new Date();
+  const a = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const b = new Date(h.getFullYear(), h.getMonth(), h.getDate());
+  return Math.round((a - b) / 86400000);
+}
+function mostrarBannerUltimoDia(dias) {
+  document.getElementById('trial-banner')?.remove();
+  const banner = document.createElement('div');
+  banner.id = 'trial-banner';
+  let cor, texto;
+  if (dias === 0) { cor = 'background:#C0392B;color:#fff;'; texto = '🚨 <strong>Hoje é o último dia para pagar a mensalidade.</strong> Evite perder o acesso.'; }
+  else if (dias === 1) { cor = 'background:#E8590C;color:#fff;'; texto = '⏰ <strong>Amanhã é o último dia para pagar a mensalidade.</strong>'; }
+  else { cor = 'background:#E6F1FB;color:#185FA5;'; texto = `📅 Sua mensalidade vence em <strong>${dias} dias</strong>.`; }
+  const corBtn = dias <= 1 ? 'background:#fff;color:#C0392B;' : 'background:#185FA5;color:#fff;';
+  banner.style.cssText = cor + 'font-size:13px;text-align:center;padding:10px 16px;font-weight:500;';
+  banner.innerHTML = `${texto} <a href="#" id="btn-pagar-agora" onclick="pagarMensalidadeAgora(this); return false;" style="display:inline-block;margin-left:8px;padding:5px 14px;border-radius:16px;font-weight:700;text-decoration:none;${corBtn}">Pagar agora</a>`;
+  document.querySelector('.topbar').after(banner);
+}
+async function pagarMensalidadeAgora(el) {
+  if (!restauranteAtual) return;
+  const txt = el ? el.textContent : '';
+  if (el) el.textContent = 'Procurando sua cobrança...';
+  const janela = abrirJanelaPagamento();
+  try {
+    const resp = await fetch('/api/criar-cobranca', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ acao: 'pagar_pendente', restauranteId: restauranteAtual.id })
+    });
+    const data = await resp.json();
+    if (el) el.textContent = txt;
+    if (resp.ok && data.ok && data.checkoutUrl) {
+      const antes = restauranteAtual.proxima_cobranca || null;
+      const teste = r => (r.proxima_cobranca || null) !== antes;
+      if (data.pix) {
+        fecharJanelaPagamento(janela);
+        mostrarPixAssinatura(data.pix, data.checkoutUrl, restauranteAtual.plano_tipo);
+        esperarPagamentoConfirmar(teste);
+      } else {
+        irParaPagamento(data.checkoutUrl, janela, teste);
+      }
+      return;
+    }
+    fecharJanelaPagamento(janela);
+    if (resp.ok && data.semPendente) { toast('Não achei cobrança pendente. Se você paga no cartão automático, a cobrança sai sozinha.', 'ok'); return; }
+    toast('Não consegui abrir a cobrança agora. Tente de novo.', 'erro');
+  } catch (e) {
+    fecharJanelaPagamento(janela);
+    if (el) el.textContent = txt;
+    toast('Não consegui abrir a cobrança agora. Tente de novo.', 'erro');
+  }
+}
+
 function mostrarBannerCobranca(dias) {
+  if (avisoUltimoDiaAtivo(restauranteAtual)) { mostrarBannerUltimoDia(dias); return; }
   document.getElementById('trial-banner')?.remove();
   const banner = document.createElement('div');
   banner.id = 'trial-banner';
