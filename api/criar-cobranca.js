@@ -3,9 +3,51 @@ import { calcularPreco } from './_precos.js';
 import { trocarPlano } from './_trocar-plano.js';
 // Cria (ou reaproveita) um cliente na Asaas e gera uma assinatura recorrente,
 // devolvendo o link de pagamento (checkoutUrl) pro restaurante pagar.
+async function pagarPendente(req, res) {
+  try {
+    const { restauranteId } = req.body || {};
+    if (!restauranteId) return res.status(400).json({ error: 'Dados incompletos' });
+    const KEY = process.env.ASAAS_API_KEY;
+    const BASE = 'https://api.asaas.com/v3';
+    if (!KEY) return res.status(500).json({ error: 'Chave da Asaas não configurada no servidor' });
+    const H = { 'access_token': KEY };
+    const cResp = await fetch(`${BASE}/customers?externalReference=${encodeURIComponent(restauranteId)}&limit=10`, { headers: H });
+    const cData = await cResp.json();
+    if (!cResp.ok) return res.status(500).json({ error: 'Erro ao consultar o Asaas' });
+    const achados = [];
+    for (const c of (cData && cData.data ? cData.data : []).filter(x => !x.deleted)) {
+      for (const st of ['PENDING', 'OVERDUE']) {
+        const r = await fetch(`${BASE}/payments?customer=${c.id}&status=${st}&limit=20`, { headers: H });
+        const d = await r.json();
+        for (const p of (d && d.data ? d.data : [])) { if (p.subscription && !p.deleted && p.invoiceUrl) achados.push(p); }
+      }
+    }
+    if (!achados.length) return res.status(200).json({ ok: false, semPendente: true });
+    achados.sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+    const p = achados[0];
+    let pix = null;
+    if (p.billingType === 'PIX') {
+      try {
+        const qrResp = await fetch(`${BASE}/payments/${p.id}/pixQrCode`, { headers: H });
+        const qr = await qrResp.json();
+        if (qrResp.ok && qr && qr.payload && qr.encodedImage) pix = { payload: qr.payload, imagem: qr.encodedImage, valor: p.value, vencimento: p.dueDate || null };
+      } catch (e) { pix = null; }
+    }
+    return res.status(200).json({ ok: true, checkoutUrl: p.invoiceUrl, forma: p.billingType, valor: p.value, vencimento: p.dueDate || null, pix });
+  } catch (e) {
+    await reportarErro(e, 'criar-cobranca-pagar-pendente');
+    return res.status(500).json({ error: 'Erro interno' });
+  }
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Método não permitido', versao: 'cartao-v2' });
+  }
+
+  // "Pagar agora" do aviso de último dia: acha a cobrança pendente da loja no Asaas (não cria nada novo)
+  if (req.body && req.body.acao === 'pagar_pendente') {
+    return pagarPendente(req, res);
   }
 
   // Troca de plano (Simples/Completo) usa esta mesma função para não passar do limite de funções da Vercel
