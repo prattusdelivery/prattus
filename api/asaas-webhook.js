@@ -106,17 +106,25 @@ export default async function handler(req, res) {
     if (eventosQueCancelam.includes(tipo) && restauranteIdEvento) {
       const restauranteId = restauranteIdEvento;
 
-      // Só trata como cancelamento quem JÁ PAGOU antes (plano ativo agora, ou pagamento confirmado no passado).
-      // Cobrança esquecida/vencida de quem nunca pagou (ex.: clicou em assinar no teste grátis) não muda nada
-      // e não manda aviso falso de "assinante cancelou".
+      // Excluir uma cobrança que ainda estava PENDENTE (ninguém pagou) não é cancelamento de assinante:
+      // é só limpeza. Não muda nada e não manda aviso.
+      const nuncaFoiPaga = !pagamento || (!pagamento.paymentDate && !pagamento.confirmedDate && !pagamento.clientPaymentDate
+        && ['PENDING', 'OVERDUE', 'AWAITING_RISK_ANALYSIS', undefined, null, ''].includes(pagamento.status));
+      if (tipo === 'PAYMENT_DELETED' && nuncaFoiPaga) {
+        return res.status(200).json({ received: true, ignorado: 'cobranca-pendente-excluida' });
+      }
+
+      // Só trata como cancelamento quem JÁ PAGOU de verdade: plano ativo agora, ou pagamento confirmado no passado
+      // (registro 'ativado' no histórico). Uma data de próxima cobrança sozinha NÃO prova pagamento.
       let jaPagou = true; // se não conseguir conferir, mantém o comportamento antigo
       try {
-        const confResp = await fetch(`${SUPABASE_URL}/rest/v1/restaurantes?id=eq.${restauranteId}&select=plano_ativo,proxima_cobranca`, {
-          headers: { 'apikey': process.env.SUPABASE_SERVICE_KEY, 'Authorization': `Bearer ${process.env.SUPABASE_SERVICE_KEY}` }
-        });
+        const svcH = { 'apikey': process.env.SUPABASE_SERVICE_KEY, 'Authorization': `Bearer ${process.env.SUPABASE_SERVICE_KEY}` };
+        const confResp = await fetch(`${SUPABASE_URL}/rest/v1/restaurantes?id=eq.${restauranteId}&select=plano_ativo`, { headers: svcH });
         const confData = await confResp.json();
-        if (confResp.ok && Array.isArray(confData) && confData[0]) {
-          jaPagou = confData[0].plano_ativo === true || !!confData[0].proxima_cobranca;
+        const histResp = await fetch(`${SUPABASE_URL}/rest/v1/eventos_plano?restaurante_id=eq.${restauranteId}&evento=eq.ativado&select=restaurante_id&limit=1`, { headers: svcH });
+        const histData = await histResp.json();
+        if (confResp.ok && histResp.ok && Array.isArray(confData) && confData[0] && Array.isArray(histData)) {
+          jaPagou = confData[0].plano_ativo === true || histData.length > 0;
         }
       } catch (e) {}
       if (!jaPagou) {

@@ -37,7 +37,7 @@ export default async function handler(req, res) {
     if (!process.env.SUPABASE_SERVICE_KEY) {
       return res.status(500).json({ error: 'Chave de serviço não configurada no servidor' });
     }
-    const restResp = await fetch(`${SUPABASE_URL}/rest/v1/restaurantes?id=eq.${encodeURIComponent(restauranteId)}&select=plano_painel,preco_mensal_travado,comandas_ativas`, {
+    const restResp = await fetch(`${SUPABASE_URL}/rest/v1/restaurantes?id=eq.${encodeURIComponent(restauranteId)}&select=plano_painel,preco_mensal_travado,comandas_ativas,plano_ativo,slug`, {
       headers: { 'apikey': process.env.SUPABASE_SERVICE_KEY, 'Authorization': `Bearer ${process.env.SUPABASE_SERVICE_KEY}` }
     });
     const restData = await restResp.json();
@@ -85,6 +85,33 @@ export default async function handler(req, res) {
       }
     }
 
+    // NÃO ACUMULAR PENDÊNCIAS: se a loja ainda NUNCA pagou, reaproveita a cobrança pendente igual (mesma forma e valor)
+    // e cancela as pendentes antigas diferentes. Quem já pagou alguma vez (ou tem plano ativo) não é mexido.
+    // Por enquanto só na loja Demo (depois liberado para todas).
+    let subData = null, paysData = null;
+    const reusoLiberado = restData[0].slug === 'servidelivery-demo' && restData[0].plano_ativo !== true;
+    if (reusoLiberado) {
+      try {
+        const H = { 'access_token': ASAAS_KEY };
+        const listResp = await fetch(`${ASAAS_BASE}/payments?customer=${customerId}&limit=100`, { headers: H });
+        const lista = await listResp.json();
+        const todos = Array.isArray(lista && lista.data) ? lista.data : [];
+        const jaPagouAlgumaVez = todos.some(p => ['RECEIVED', 'CONFIRMED', 'RECEIVED_IN_CASH'].includes(p.status));
+        if (listResp.ok && !jaPagouAlgumaVez) {
+          const tipoAsaas = ({ cartao: 'CREDIT_CARD', pix_so: 'PIX', boleto: 'BOLETO' })[metodo] || 'UNDEFINED';
+          const hojeIso = new Date().toISOString().split('T')[0];
+          const pendentes = todos.filter(p => p.subscription && !p.deleted && (p.status === 'PENDING' || p.status === 'OVERDUE'));
+          const igual = pendentes.find(p => p.status === 'PENDING' && p.billingType === tipoAsaas && Number(p.value) === Number(valor) && (!p.dueDate || p.dueDate >= hojeIso));
+          const apagar = new Set(pendentes.filter(p => !igual || p.subscription !== igual.subscription).map(p => p.subscription));
+          for (const subId of apagar) {
+            await fetch(`${ASAAS_BASE}/subscriptions/${subId}`, { method: 'DELETE', headers: H }).catch(() => {});
+          }
+          if (igual) { subData = { id: igual.subscription }; paysData = { data: [igual] }; }
+        }
+      } catch (e) { subData = null; paysData = null; }
+    }
+
+    if (!subData) {
     // CARTÃO AUTOMÁTICO: assinatura com forma de pagamento = cartão de crédito.
     // A fatura só aceita cartão (nada de boleto/Pix). O cartão é digitado 1 vez na página do Asaas
     // e as próximas cobranças saem sozinhas no mesmo cartão. O cartão nunca passa pelo nosso servidor.
@@ -103,7 +130,7 @@ export default async function handler(req, res) {
         externalReference: restauranteId
       })
     });
-    const subData = await subResp.json();
+    subData = await subResp.json();
     if (!subResp.ok) {
       const msgForma = metodo === 'pix_so' ? 'Não foi possível gerar o Pix agora. Tente o boleto ou o cartão, ou fale com o suporte.' : 'Erro ao criar assinatura na Asaas';
       return res.status(500).json({ error: msgForma, detalhe: subData });
@@ -113,7 +140,8 @@ export default async function handler(req, res) {
     const paysResp = await fetch(`${ASAAS_BASE}/payments?subscription=${subData.id}`, {
       headers: { 'access_token': ASAAS_KEY }
     });
-    const paysData = await paysResp.json();
+    paysData = await paysResp.json();
+    }
     const checkoutUrl = paysData?.data?.[0]?.invoiceUrl || null;
 
     // Pix só: pede o QR Code ao Asaas pra mostrarmos já no topo da nossa tela (sem o cliente rolar a página).
