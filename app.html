@@ -5624,8 +5624,8 @@ async function iniciarAssinaturaDireto(plano, btnEl, metodo) {
   }
 }
 
-// Aviso do último dia da mensalidade (por enquanto só na loja Demo)
-function avisoUltimoDiaAtivo(r) { return !!(r && r.slug === 'servidelivery-demo'); }
+// Aviso do último dia da mensalidade (todas as lojas)
+function avisoUltimoDiaAtivo(r) { return !!r; }
 function diasAteCobranca(iso) {
   const d = new Date(iso), h = new Date();
   const a = new Date(d.getFullYear(), d.getMonth(), d.getDate());
