@@ -438,17 +438,22 @@ async function abrirFechamentoComanda() {
     return;
   }
 
+  // Junta só o que tem o MESMO NOME e o MESMO PREÇO (antes juntava só pelo nome e usava o preço do primeiro:
+  // um drink "Frigideiras" de R$ 29 e um prato "Frigideiras" de R$ 60 viravam "2x Frigideiras R$ 58").
   const itensAgrupados = {};
   let total = 0;
   pedidos.forEach(p => {
     total += parseFloat(p.total || 0);
     (p.pedido_itens || []).forEach(i => {
-      if (!itensAgrupados[i.nome]) itensAgrupados[i.nome] = { qtd: 0, preco: parseFloat(i.preco) };
-      itensAgrupados[i.nome].qtd += i.quantidade;
+      const precoI = parseFloat(i.preco) || 0;
+      const chave = i.nome + '||' + precoI.toFixed(2);
+      if (!itensAgrupados[chave]) itensAgrupados[chave] = { nome: i.nome, qtd: 0, preco: precoI };
+      itensAgrupados[chave].qtd += i.quantidade;
     });
   });
+  const itensConta = Object.values(itensAgrupados).map(v => [v.nome, { qtd: v.qtd, preco: v.preco }]);
 
-  lista.innerHTML = Object.entries(itensAgrupados).map(([nome, info]) => `
+  lista.innerHTML = itensConta.map(([nome, info]) => `
     <div class="frete-row">
       <span>${info.qtd}x ${esc(nome)}</span>
       <span style="font-weight:600;">R$ ${(info.preco * info.qtd).toFixed(2).replace('.',',')}</span>
@@ -456,7 +461,7 @@ async function abrirFechamentoComanda() {
   `).join('');
   document.getElementById('fechar-comanda-total').textContent = 'R$ ' + total.toFixed(2).replace('.',',');
   comandaAtual.totalFechamento = total;
-  if (typeof contaMesaIniciar === 'function') contaMesaIniciar(total, Object.entries(itensAgrupados)); // taxa de serviço + dividir conta
+  if (typeof contaMesaIniciar === 'function') contaMesaIniciar(total, itensConta); // taxa de serviço + dividir conta
 }
 
 async function confirmarFechamentoComanda(btn) {
