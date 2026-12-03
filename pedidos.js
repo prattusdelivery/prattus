@@ -113,10 +113,10 @@ async function carregarModoComanda(comandaId) {
         <div style="display:flex;gap:8px;flex-wrap:wrap;padding:10px 16px;">
           <button onclick="adicionarPratoPorPeso()" style="flex:1;min-width:140px;background:var(--laranja);color:#fff;border:none;border-radius:12px;padding:12px;font-size:14px;font-weight:700;cursor:pointer;">⚖️ Prato por peso</button>
           <button onclick="adicionarPratoLivre()" style="flex:1;min-width:140px;background:#0F6E56;color:#fff;border:none;border-radius:12px;padding:12px;font-size:14px;font-weight:700;cursor:pointer;">♾️ Livre${precoLivre ? ' — R$ ' + precoLivre.toFixed(2).replace('.', ',') : ''}</button>
-        </div>`;
+        </div>${outroItemAtivo(rest) ? outroItemBotaoHtml() : ''}`;
     } else {
       // Caixa / dono: botão grande pra fechar a conta
-      rankingWrap.innerHTML = `
+      rankingWrap.innerHTML = `${outroItemAtivo(rest) ? outroItemBotaoHtml() : ''}
         <div style="padding:10px 16px;">
           <button onclick="abrirFechamentoComanda()" style="width:100%;background:#0F6E56;color:#fff;border:none;border-radius:14px;padding:18px;font-size:19px;font-weight:800;cursor:pointer;letter-spacing:.3px;box-shadow:0 3px 10px rgba(0,0,0,.2);">💰 FECHAR CONTA</button>
         </div>`;
@@ -210,6 +210,75 @@ function lerValorEmReais(texto) {
   return (isFinite(v) && v > 0 && v < 10000) ? Math.round(v * 100) / 100 : null;
 }
 
+// ===== OUTRO ITEM (fora do cardápio) na comanda da mesa =====
+// O garçom/caixa digita nome, preço, quantidade e se é comida ou bebida; o item entra na comanda como qualquer outro
+// (vai para a cozinha/copa e entra na conta). Por enquanto só na loja Demo.
+function outroItemAtivo(r) { return !!(r && r.slug === 'servidelivery-demo'); }
+function outroItemBotaoHtml() {
+  return `<div style="padding:0 16px 10px;"><button onclick="outroItemAbrir()" style="width:100%;background:#fff;border:2.5px solid #2563EB;color:#1D4ED8;border-radius:12px;padding:12px;font-size:14px;font-weight:800;cursor:pointer;">➕ Outro item (fora do cardápio)</button></div>`;
+}
+var outroItemTipo = 'comida', outroItemQtd = 1;
+function outroItemAbrir() {
+  outroItemFechar();
+  outroItemTipo = 'comida'; outroItemQtd = 1;
+  const f = document.createElement('div');
+  f.id = 'modal-outro-item';
+  f.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:10050;display:flex;align-items:center;justify-content:center;padding:16px;';
+  f.innerHTML = `
+    <div style="background:#fff;border-radius:18px;width:100%;max-width:400px;padding:20px;box-shadow:0 10px 40px rgba(0,0,0,.3);max-height:92vh;overflow:auto;">
+      <div style="font-size:20px;font-weight:800;margin-bottom:14px;">Outro item</div>
+      <label style="font-size:13px;font-weight:700;display:block;margin-bottom:4px;">Nome</label>
+      <input id="oi-nome" type="text" maxlength="60" placeholder="Ex: Pastel de queijo" autocomplete="off" style="width:100%;box-sizing:border-box;border:1.5px solid #d8cfc7;border-radius:10px;padding:12px;font-size:16px;margin-bottom:12px;">
+      <div style="display:flex;gap:12px;margin-bottom:12px;">
+        <div style="flex:1;">
+          <label style="font-size:13px;font-weight:700;display:block;margin-bottom:4px;">Preço (R$)</label>
+          <input id="oi-preco" type="text" inputmode="decimal" placeholder="Ex: 12,00" autocomplete="off" style="width:100%;box-sizing:border-box;border:1.5px solid #d8cfc7;border-radius:10px;padding:12px;font-size:16px;">
+        </div>
+        <div style="width:122px;">
+          <label style="font-size:13px;font-weight:700;display:block;margin-bottom:4px;">Quantidade</label>
+          <div style="display:flex;align-items:center;justify-content:space-between;border:1.5px solid #d8cfc7;border-radius:10px;height:49px;">
+            <button type="button" onclick="outroItemMudaQtd(-1)" style="border:none;background:none;font-size:22px;width:38px;height:100%;cursor:pointer;">−</button>
+            <span id="oi-qtd" style="font-size:16px;font-weight:700;">1</span>
+            <button type="button" onclick="outroItemMudaQtd(1)" style="border:none;background:none;font-size:22px;width:38px;height:100%;cursor:pointer;">+</button>
+          </div>
+        </div>
+      </div>
+      <div style="font-size:13px;font-weight:700;margin-bottom:6px;">O que é?</div>
+      <div style="display:flex;gap:10px;margin-bottom:16px;">
+        <button type="button" id="oi-tipo-comida" onclick="outroItemEscolheTipo('comida')" style="flex:1;border-radius:10px;padding:11px;font-size:15px;cursor:pointer;">🍽️ Comida</button>
+        <button type="button" id="oi-tipo-bebida" onclick="outroItemEscolheTipo('bebida')" style="flex:1;border-radius:10px;padding:11px;font-size:15px;cursor:pointer;">🥤 Bebida</button>
+      </div>
+      <button type="button" onclick="outroItemAdicionar()" style="width:100%;background:#0F6E56;color:#fff;border:none;border-radius:12px;padding:14px;font-size:16px;font-weight:800;cursor:pointer;">Adicionar à comanda</button>
+      <button type="button" onclick="outroItemFechar()" style="width:100%;background:none;border:none;color:#6B5B50;padding:12px;font-size:14px;cursor:pointer;margin-top:4px;">Cancelar</button>
+    </div>`;
+  document.body.appendChild(f);
+  outroItemEscolheTipo('comida');
+  setTimeout(() => { const n = document.getElementById('oi-nome'); if (n) n.focus(); }, 50);
+}
+function outroItemFechar() { document.getElementById('modal-outro-item')?.remove(); }
+function outroItemMudaQtd(d) {
+  outroItemQtd = Math.max(1, Math.min(50, outroItemQtd + d));
+  const el = document.getElementById('oi-qtd'); if (el) el.textContent = outroItemQtd;
+}
+function outroItemEscolheTipo(t) {
+  outroItemTipo = t;
+  const on = 'border:2px solid #E86339;background:#FFF1EA;color:#B8431D;font-weight:800;';
+  const off = 'border:1.5px solid #d8cfc7;background:#fff;color:#5b4a3f;font-weight:600;';
+  const c = document.getElementById('oi-tipo-comida'), b = document.getElementById('oi-tipo-bebida');
+  if (c) c.style.cssText = 'flex:1;border-radius:10px;padding:11px;font-size:15px;cursor:pointer;' + (t === 'comida' ? on : off);
+  if (b) b.style.cssText = 'flex:1;border-radius:10px;padding:11px;font-size:15px;cursor:pointer;' + (t === 'bebida' ? on : off);
+}
+function outroItemAdicionar() {
+  const nome = (document.getElementById('oi-nome')?.value || '').trim().replace(/\s+/g, ' ');
+  if (!nome) { toast('Digite o nome do item.', 'erro'); return; }
+  const valor = lerValorEmReais(document.getElementById('oi-preco')?.value);
+  if (!valor) { toast('Preço inválido. Digite assim: 12,00', 'erro'); return; }
+  carrinho.push({ id: 'avulso-' + Date.now(), avulso: true, tipo: outroItemTipo, nome: nome, preco: valor, qtd: outroItemQtd, obs: '' });
+  atualizarCarrinho();
+  outroItemFechar();
+  toast(`${outroItemQtd}x ${nome} — R$ ${(valor * outroItemQtd).toFixed(2).replace('.', ',')} adicionado!`);
+}
+
 function adicionarPratoPorPeso() {
   const txt = prompt('Qual o valor do prato? (ex: 11,89)');
   if (txt === null) return;
@@ -292,8 +361,9 @@ async function finalizarComandaInterno(jaConfirmado) {
   if (error || !pedido) { toast('Erro ao enviar pedido. Tente de novo.', 'erro'); return; }
 
   const { error: erroItens } = await db.from('pedido_itens').insert(carrinho.map(i => ({
-    pedido_id: pedido.id, item_id: (i.resgate || i.especial) ? null : i.id, nome: i.nome,
-    preco: i.preco, quantidade: i.qtd, observacao: [i.variacao, i.obs].filter(Boolean).join(' · ') || null
+    pedido_id: pedido.id, item_id: (i.resgate || i.especial || i.avulso) ? null : i.id, nome: i.nome,
+    preco: i.preco, quantidade: i.qtd, observacao: [i.variacao, i.obs].filter(Boolean).join(' · ') || null,
+    ...(i.avulso ? { tipo: i.tipo || 'comida' } : {})
   })));
   if (erroItens) console.error('Erro ao salvar itens da comanda:', erroItens);
 
