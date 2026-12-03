@@ -210,10 +210,87 @@ function lerValorEmReais(texto) {
   return (isFinite(v) && v > 0 && v < 10000) ? Math.round(v * 100) / 100 : null;
 }
 
+// ===== IMPRESSÃO SEPARADA DA COMANDA: só COMIDA (cozinha) ou só BEBIDA (copa) =====
+// Sem programa extra: o botão manda só aquela parte para impressão e o computador pergunta a impressora.
+// Por enquanto só no Frigideiras Bar (e na Demo). Cada aparelho também pode imprimir sozinho só uma parte.
+function impSepAtivo(r) { return !!(r && (r.slug === 'servidelivery-demo' || r.slug === 'frigideiras-bar')); }
+function impSepParteAparelho() {
+  try { const v = localStorage.getItem('imprimir_parte_' + restauranteAtual.id); if (v === 'comida' || v === 'bebida') return v; } catch (e) {}
+  return 'tudo';
+}
+// Separa as linhas do pedido em comida e bebida (categorias marcadas como bebida na loja; item "Outro item" usa o tipo que o garçom escolheu)
+async function impSepLinhas(p) {
+  const { data: linhas, error } = await db.from('pedido_itens').select('item_id,nome,quantidade,preco,observacao,tipo').eq('pedido_id', p.id);
+  if (error || !linhas || !linhas.length) throw new Error('sem-itens');
+  const ids = [...new Set(linhas.map(l => l.item_id).filter(Boolean))];
+  const catDoItem = {};
+  if (ids.length) {
+    const { data: its, error: e2 } = await db.from('itens').select('id,categoria_id').in('id', ids);
+    if (e2) throw new Error('sem-itens-cat');
+    (its || []).forEach(i => { catDoItem[i.id] = i.categoria_id; });
+  }
+  const { data: cats, error: e3 } = await db.from('categorias').select('id,nome').eq('restaurante_id', restauranteAtual.id);
+  if (e3) throw new Error('sem-categorias');
+  const bebidas = semBebidasCategorias(cats);
+  const ehBeb = l => l.tipo === 'bebida' || (l.tipo !== 'comida' && !!l.item_id && bebidas.has(catDoItem[l.item_id]));
+  return { comida: linhas.filter(l => !ehBeb(l)), bebida: linhas.filter(ehBeb) };
+}
+// Imprime só uma parte do pedido. Se der qualquer problema, imprime o pedido inteiro (nunca deixa sem papel).
+async function imprimirParteComanda(pOuId, parte) {
+  const p = (typeof pOuId === 'string') ? (pedidosCache || []).find(x => x.id === pOuId) : pOuId;
+  if (!p) { toast('Pedido não encontrado pra imprimir.', 'erro'); return; }
+  try {
+    const r = await impSepLinhas(p);
+    const linhas = parte === 'bebida' ? r.bebida : r.comida;
+    if (!linhas.length) { toast(parte === 'bebida' ? 'Esse pedido não tem bebida.' : 'Esse pedido não tem comida.', 'ok'); return; }
+    imprimirComanda(Object.assign({}, p, { pedido_itens: linhas, __semBebidas: true, __parte: parte === 'bebida' ? 'BEBIDAS' : 'COZINHA' }));
+  } catch (e) {
+    console.error('Impressão separada falhou, imprimindo tudo:', e);
+    toast('Não consegui separar. Imprimindo o pedido inteiro.', 'erro');
+    imprimirComanda(Object.assign({}, p, { __semBebidas: true }), true);
+  }
+}
+// Impressão automática: se este aparelho foi marcado para só comida ou só bebida, imprime só essa parte.
+function imprimirComandaAuto(p) {
+  try {
+    const parte = impSepParteAparelho();
+    if (parte !== 'tudo' && impSepAtivo(restauranteAtual) && ehComandaPedido(p)) { imprimirParteComanda(p, parte); return; }
+  } catch (e) {}
+  imprimirComanda(p);
+}
+function imprimirComandaAutoPorId(id) {
+  const pedido = (pedidosCache || []).find(p => p.id === id);
+  if (!pedido) { toast('Pedido não encontrado pra imprimir.', 'erro'); return; }
+  imprimirComandaAuto(pedido);
+}
+// Botões do cartão do pedido (só comanda e só nas lojas com o recurso)
+function impSepBotoesLink(p) {
+  if (!impSepAtivo(restauranteAtual) || !ehComandaPedido(p)) return '';
+  return `<button class="pn-link" onclick="imprimirParteComanda('${p.id}','comida')">🍽️ Só comida</button><button class="pn-link" onclick="imprimirParteComanda('${p.id}','bebida')">🥤 Só bebida</button>`;
+}
+function impSepBotoesGaveta(p) {
+  if (!impSepAtivo(restauranteAtual) || !ehComandaPedido(p)) return '';
+  return `<div style="display:flex;gap:10px;"><button class="pn-btn claro" style="flex:1;" onclick="imprimirParteComanda('${p.id}','comida')">🍽️ Só comida</button><button class="pn-btn claro" style="flex:1;" onclick="imprimirParteComanda('${p.id}','bebida')">🥤 Só bebida</button></div>`;
+}
+// Configurações > impressão: o que ESTE aparelho imprime sozinho
+function impSepConfigHtml() {
+  if (!impSepAtivo(restauranteAtual)) return '';
+  const v = impSepParteAparelho();
+  const op = (val, txt) => `<option value="${val}"${v === val ? ' selected' : ''}>${txt}</option>`;
+  return `
+    <div style="padding:10px 0;border-top:1px solid rgba(0,0,0,.08);">
+      <div style="font-weight:600;font-size:13px;">O que este aparelho imprime sozinho</div>
+      <div style="font-size:12px;color:var(--texto-muted);margin:2px 0 8px;">Ex.: o computador da cozinha imprime só a comida e o da copa só a bebida. Vale só neste aparelho. Os botões "Só comida" e "Só bebida" de cada pedido continuam funcionando.</div>
+      <select style="width:100%;" onchange="try{localStorage.setItem('imprimir_parte_' + restauranteAtual.id, this.value);}catch(e){} toast('Salvo neste aparelho.', 'ok');">
+        ${op('tudo', 'Tudo junto (comida e bebida)')}${op('comida', 'Só comida (cozinha)')}${op('bebida', 'Só bebida (copa)')}
+      </select>
+    </div>`;
+}
+
 // ===== OUTRO ITEM (fora do cardápio) na comanda da mesa =====
 // O garçom/caixa digita nome, preço, quantidade e se é comida ou bebida; o item entra na comanda como qualquer outro
 // (vai para a cozinha/copa e entra na conta). Por enquanto só na loja Demo.
-function outroItemAtivo(r) { return !!(r && r.slug === 'servidelivery-demo'); }
+function outroItemAtivo(r) { return !!(r && (r.slug === 'servidelivery-demo' || r.slug === 'frigideiras-bar')); }
 function outroItemBotaoHtml() {
   return `<div style="padding:0 16px 10px;"><button onclick="outroItemAbrir()" style="width:100%;background:#fff;border:2.5px solid #2563EB;color:#1D4ED8;border-radius:12px;padding:12px;font-size:14px;font-weight:800;cursor:pointer;">➕ Outro item (fora do cardápio)</button></div>`;
 }
@@ -1058,7 +1135,7 @@ async function autoAceitarPedidos() {
       p.status = 'preparando';
       pedidosCache = [p, ...(pedidosCache || []).filter(x => x.id !== p.id)];
       toast(`✅ Pedido #${p.id.slice(-4).toUpperCase()} aceito automaticamente`, 'ok');
-      if (imprimirAutoPara(com)) imprimirComanda(p);
+      if (imprimirAutoPara(com)) imprimirComandaAuto(p);
     }
   } catch (e) {
     console.error('autoAceitarPedidos', e);
@@ -1281,8 +1358,9 @@ function imprimirComanda(p, forcarNormal) {
   const subtotal = itens.reduce((t, i) => t + (parseFloat(i.preco) || 0) * (parseInt(i.quantidade) || 1), 0);
   const totalPedido = parseFloat(p.total) || 0;
   const desconto = Math.round((subtotal + frete - totalPedido) * 100) / 100;
+  const parteImp = p.__parte || ''; // 'COZINHA' ou 'BEBIDAS' (impressão separada): papel sem preços e sem pagamento
   const itensHtml = itens.map(i => `
-    <div class="cp-par cp-item cp-prod"><span>${parseInt(i.quantidade) || 1}x ${esc(i.nome)}</span><span>${reais((parseFloat(i.preco) || 0) * (parseInt(i.quantidade) || 1))}</span></div>
+    <div class="cp-par cp-item cp-prod"><span>${parseInt(i.quantidade) || 1}x ${esc(i.nome)}</span>${parteImp ? '' : `<span>${reais((parseFloat(i.preco) || 0) * (parseInt(i.quantidade) || 1))}</span>`}</div>
     ${i.observacao ? `<div class="cp-info cp-prod">&nbsp;&nbsp;Obs: ${esc(i.observacao)}</div>` : ''}
   `).join('');
 
@@ -1322,18 +1400,19 @@ function imprimirComanda(p, forcarNormal) {
     <div style="text-align:center;">Pedido #${p.id.slice(-4).toUpperCase()}</div>
     <div style="text-align:center;">${dataDoBanco(p.criado_em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
     <div class="cp-caixa">${tipoPedido}</div>
+    ${parteImp ? `<div style="text-align:center;font-weight:900;font-size:22px;background:#000;color:#fff;margin:6px 0;padding:6px;">${parteImp}</div>` : ''}
     ${textoAgendamento(p) ? `<div style="text-align:center;font-weight:900;font-size:16px;border:2px solid #000;padding:4px;margin:4px 0;">*** ${tipoAgendamento(p)} AGENDADA PARA ${esc(textoAgendamento(p))} ***</div>` : ''}
     <div class="cp-linha"></div>
     <div class="cp-tit">ITENS</div>
     ${itensHtml}
     ${obsGeral ? `<div class="cp-info" style="margin-top:4px;">Obs do pedido: ${esc(obsGeral)}</div>` : ''}
-    ${blocoCliente}
+    ${parteImp ? '' : `${blocoCliente}
     ${blocoPagamento}
     <div class="cp-linha"></div>
     <div class="cp-par cp-info"><span>Subtotal</span><span>${reais(subtotal)}</span></div>
     ${ehDelivery ? `<div class="cp-par cp-info"><span>Frete</span><span>${frete > 0 ? reais(frete) : 'Grátis'}</span></div>` : ''}
     ${desconto > 0.009 ? `<div class="cp-par cp-info"><span>Desconto</span><span>- ${reais(desconto)}</span></div>` : ''}
-    <div class="cp-par cp-total"><span>TOTAL</span><span>${reais(totalPedido)}</span></div>
+    <div class="cp-par cp-total"><span>TOTAL</span><span>${reais(totalPedido)}</span></div>`}
     ${(ehCom && p.lancado_por) ? `<div class="cp-linha"></div><div style="text-align:center;font-size:16px;font-weight:800;margin-top:2px;">${p.lancado_por === 'Dono' ? 'Atendente' : 'Garçom'}: ${esc(p.lancado_por)}</div>` : ''}
     ${impressaoNaoFiscalAtiva() ? '<div class="cp-linha"></div><div style="text-align:center;font-size:13px;font-weight:700;margin-top:4px;">NÃO É DOCUMENTO FISCAL</div>' : ''}
   `;
@@ -1432,7 +1511,7 @@ async function avancarStatus(id, novoStatus, nomeCliente, telefone, numPedido) {
 
   if (novoStatus === 'preparando') {
     const pedParaImprimir = (pedidosCache || []).find(x => x.id === id);
-    if (imprimirAutoPara(pedParaImprimir ? ehComandaPedido(pedParaImprimir) : false)) imprimirComandaPorId(id);
+    if (imprimirAutoPara(pedParaImprimir ? ehComandaPedido(pedParaImprimir) : false)) imprimirComandaAutoPorId(id);
   }
 
   if (paginaAtual === 'pedidos') renderPedidos(); else if (paginaAtual === 'comandas') renderComandas();
@@ -1718,6 +1797,7 @@ function pnCard(p) {
       <div class="pn-links">
         <button class="pn-link" onclick="pnDetalhes('${p.id}')">Ver detalhes</button>
         <button class="pn-link" onclick="imprimirComandaPorId('${p.id}')">Imprimir</button>
+        ${impSepBotoesLink(p)}
         ${typeof editarComandaPode === 'function' && editarComandaPode(p) ? `<button class="pn-link" onclick="editarComandaAbrir('${p.id}')">✏️ Editar pedido</button>` : ''}
         ${p.status === 'novo' && meuPapel !== 'garcom' ? `<button class="pn-link perigo" onclick="pnRecusar('${p.id}')">Recusar</button>` : ''}
       </div>
@@ -1869,6 +1949,7 @@ function pnDetalhes(id) {
           <button class="pn-btn claro" style="flex:1;" onclick="imprimirComandaPorId('${p.id}')">Imprimir</button>
           ${ehNovo ? `<button class="pn-btn claro" style="flex:1;color:#8F3010;border-color:#E5B9A5;" onclick="pnRecusar('${p.id}')">Recusar pedido</button>` : ''}
         </div>
+        ${impSepBotoesGaveta(p)}
       </div>
     </div>`;
   document.body.appendChild(fundo);

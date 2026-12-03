@@ -4412,6 +4412,7 @@ async function renderConfig() {
           <div style="font-size:12px;color:var(--texto-muted);margin:2px 0 6px;line-height:1.5;">Pedidos feitos na mesa, pelo QR Code ou pelo garçom.</div>
           ${linha('aceitar_auto_comanda', 'Aceitar o pedido da mesa sozinho', 'O pedido da mesa já entra como aceito (Em preparo) sem esperar o seu clique. Se a impressão sozinha estiver ligada, o papel sai junto.', lig('aceitar_auto_comanda', false), 'Aceite sozinho (comanda)')}
           ${linha('imprimir_auto_comanda', 'Imprimir a comanda sozinha', 'Imprime o pedido da mesa, com o número da mesa grande no topo.', lig('imprimir_auto_comanda', imprDel), 'Impressão automática (comanda)')}
+          ${typeof impSepConfigHtml === 'function' ? impSepConfigHtml() : ''}
           ${typeof semBebidasChavinhaHtml === 'function' ? semBebidasChavinhaHtml() : ''}
         </div>`;
       })()}
@@ -7955,7 +7956,7 @@ async function garantirUserIdRestaurante() {
 }
 </script>
 <script src="cardapio.js"></script>
-<script src="pedidos.js?v=20261203b"></script>
+<script src="pedidos.js?v=20261203c"></script>
 <!-- 26/11/2026: impressoras.js (QZ Tray / impressão separada) retirado do sistema: causava problemas nos computadores dos clientes. O arquivo continua no GitHub, só não é mais carregado. -->
 <script src="relatorios.js"></script>
 <script src="financeiro.js?v=20261116a"></script>
