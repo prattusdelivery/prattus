@@ -272,6 +272,11 @@ function impSepBotoesGaveta(p) {
   if (!impSepAtivo(restauranteAtual) || !ehComandaPedido(p)) return '';
   return `<div style="display:flex;gap:10px;"><button class="pn-btn claro" style="flex:1;" onclick="imprimirParteComanda('${p.id}','comida')">🍽️ Só comida</button><button class="pn-btn claro" style="flex:1;" onclick="imprimirParteComanda('${p.id}','bebida')">🥤 Só bebida</button></div>`;
 }
+// Botões pequenos do cartão da tela Comandas (é lá que os pedidos de mesa aparecem)
+function impSepBotoesCartao(p) {
+  if (!impSepAtivo(restauranteAtual) || !ehComandaPedido(p)) return '';
+  return `<button class="btn-sm" onclick="imprimirParteComanda('${p.id}','comida')" title="Imprimir só a comida (cozinha)">🍽️ Só comida</button><button class="btn-sm" onclick="imprimirParteComanda('${p.id}','bebida')" title="Imprimir só a bebida (copa)">🥤 Só bebida</button>`;
+}
 // Configurações > impressão: o que ESTE aparelho imprime sozinho
 function impSepConfigHtml() {
   if (!impSepAtivo(restauranteAtual)) return '';
@@ -904,6 +909,7 @@ async function renderComandas() {
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           ${montaBotoesStatus(p, telefone)}
           <button class="btn-sm" onclick="imprimirComandaPorId('${p.id}')" title="Imprimir comanda">🖨️</button>
+          ${impSepBotoesCartao(p)}
         </div>
       </div>
     `;
