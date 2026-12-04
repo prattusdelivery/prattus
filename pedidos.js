@@ -2100,3 +2100,115 @@ async function renderDashboardNovo(d) {
       <button class="dn-link" onclick="resetarFormCliente();abrirModal('modal-cadastro-cliente')">+ Cadastrar cliente</button></div>
   `;
 }
+
+// ===== HISTÓRICO: UMA MESA = UM CARTÃO (todos os lançamentos da visita juntos) =====
+// Por enquanto só na Demo. Para liberar pra todas as lojas, é só trocar a regra abaixo por "return !!r;".
+function historicoAgrupadoAtivo(r) { return !!(r && r.slug === 'servidelivery-demo'); }
+
+function _tHist(v) { const d = (typeof dataDoBanco === 'function') ? dataDoBanco(v) : new Date(v); return d ? d.getTime() : NaN; }
+
+// Junta os pedidos (lançamentos) da mesma visita. Visita = abertura/fechamento da comanda (comandas_historico).
+// Se não achar a visita, junta pelo mesmo código de comanda + mesma mesa, separando quando passa mais de 3 horas sem lançar.
+function agruparPedidosPorVisita(pedidos, visitas) {
+  const GAP = 3 * 60 * 60 * 1000, TOL = 2 * 60 * 1000;
+  const asc = (pedidos || []).slice().sort((a, b) => _tHist(a.criado_em) - _tHist(b.criado_em));
+  const grupos = new Map();
+  const ultimo = {};
+  asc.forEach(p => {
+    const t = _tHist(p.criado_em);
+    let vis = null;
+    (visitas || []).forEach(v => {
+      if (v.codigo_comanda_id !== p.codigo_comanda_id) return;
+      const ini = _tHist(v.aberta_em), fim = v.fechada_em ? _tHist(v.fechada_em) : Infinity;
+      if (!(t >= ini - TOL && t <= fim + TOL)) return;
+      if (!vis || ini > _tHist(vis.aberta_em)) vis = v;
+    });
+    let chave;
+    if (vis) chave = 'v:' + vis.id;
+    else {
+      const k = p.codigo_comanda_id + '|' + (p.endereco || '');
+      let u = ultimo[k];
+      if (!u) u = ultimo[k] = { n: 1, t };
+      else if (t - u.t > GAP) u.n++;
+      u.t = t;
+      chave = 'c:' + k + '#' + u.n;
+    }
+    if (!grupos.has(chave)) grupos.set(chave, { chave, vis, pedidos: [], total: 0 });
+    const g = grupos.get(chave);
+    g.pedidos.push(p);
+    g.total += parseFloat(p.total || 0);
+  });
+  const lista = Array.from(grupos.values());
+  lista.forEach(g => {
+    const ult = g.pedidos[g.pedidos.length - 1];
+    g.mesa = (ult && ult.endereco) || (g.vis && g.vis.mesa ? 'Mesa ' + g.vis.mesa : 'Mesa');
+    g.inicio = _tHist(g.pedidos[0].criado_em);
+    g.fim = _tHist(ult.criado_em);
+  });
+  lista.sort((a, b) => b.fim - a.fim);
+  return lista;
+}
+
+function _hhmmHist(ms) { return new Date(ms).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); }
+function _brlHist(v) { return 'R$ ' + (parseFloat(v) || 0).toFixed(2).replace('.', ','); }
+
+function historicoAgrupadoCartoes(grupos) {
+  return grupos.map(g => {
+    const junto = {};
+    g.pedidos.forEach(p => (p.pedido_itens || []).forEach(i => {
+      const k = i.nome + '||' + (parseFloat(i.preco) || 0).toFixed(2);
+      if (!junto[k]) junto[k] = { nome: i.nome, qtd: 0, preco: parseFloat(i.preco) || 0 };
+      junto[k].qtd += (parseInt(i.quantidade) || 0);
+    }));
+    const vezesNome = {};
+    Object.values(junto).forEach(x => { vezesNome[x.nome] = (vezesNome[x.nome] || 0) + 1; });
+    // Mesmo nome com preços diferentes (ex.: prato e drink "Frigideiras"): mostra o preço pra não confundir
+    const resumo = Object.values(junto).map(x => `${x.qtd}x ${esc(x.nome)}${vezesNome[x.nome] > 1 ? ' (' + _brlHist(x.preco) + ')' : ''}`).join(' · ');
+    const n = g.pedidos.length;
+    const horario = g.inicio === g.fim ? _hhmmHist(g.inicio) : `${_hhmmHist(g.inicio)} até ${_hhmmHist(g.fim)}`;
+    const dia = new Date(g.inicio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+    const detalhes = g.pedidos.map(p => {
+      const it = (p.pedido_itens || []).map(i => `${i.quantidade}x ${esc(i.nome)}${i.observacao ? ' <i style="color:var(--texto-muted);">(' + esc(i.observacao) + ')</i>' : ''}`).join(' · ');
+      return `<div style="border-top:1px dashed #ddd;padding:7px 0;font-size:12.5px;">
+        <div style="display:flex;justify-content:space-between;gap:8px;"><span style="color:var(--texto-muted);">${_hhmmHist(_tHist(p.criado_em))} · #${String(p.id).slice(-4).toUpperCase()}</span><b>${_brlHist(p.total)}</b></div>
+        <div>${it}</div></div>`;
+    }).join('');
+    return `
+      <details class="kanban-card hist-mesa" style="margin-bottom:10px;">
+        <summary style="cursor:pointer;list-style:none;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:6px;">
+            <div class="pedido-num">${esc(g.mesa)} <span style="font-weight:500;font-size:12px;color:var(--texto-muted);">· ${n} lançamento${n === 1 ? '' : 's'}</span></div>
+            <div class="pedido-val">${_brlHist(g.total)}</div>
+          </div>
+          <div style="font-size:12px;color:var(--texto-muted);margin-bottom:4px;">${dia} ${horario}</div>
+          <div style="font-size:13px;">${resumo}</div>
+          <div style="font-size:12px;color:var(--laranja);margin-top:6px;font-weight:600;">▾ Ver cada lançamento</div>
+        </summary>
+        <div style="margin-top:8px;">${detalhes}</div>
+      </details>`;
+  }).join('');
+}
+
+// Desenha a aba "Comandas" do Histórico com um cartão por mesa
+async function renderHistoricoAgrupado(lista, inicio, fim, periodoFormatado, resultado) {
+  let visitas = [];
+  try {
+    const { data } = await db.from('comandas_historico')
+      .select('id,codigo_comanda_id,mesa,aberta_em,fechada_em')
+      .eq('restaurante_id', restauranteAtual.id)
+      .lt('aberta_em', fim.toISOString())
+      .or('fechada_em.is.null,fechada_em.gte.' + inicio.toISOString());
+    visitas = data || [];
+  } catch (e) { visitas = []; }
+  const grupos = agruparPedidosPorVisita(lista, visitas);
+  const total = lista.reduce((s, p) => s + parseFloat(p.total || 0), 0);
+  resultado.innerHTML = `
+    <div class="card" style="margin-bottom:16px;background:var(--laranja-light);border:1.5px dashed var(--laranja);">
+      <div style="font-size:13px;color:var(--texto-muted);text-transform:capitalize;">${periodoFormatado}</div>
+      <div style="display:flex;gap:24px;margin-top:6px;">
+        <div><div style="font-size:22px;font-weight:700;">${grupos.length}</div><div style="font-size:12px;color:var(--texto-muted);">mesa(s) · ${lista.length} lançamento(s)</div></div>
+        <div><div style="font-size:22px;font-weight:700;color:var(--laranja);">${_brlHist(total)}</div><div style="font-size:12px;color:var(--texto-muted);">faturado</div></div>
+      </div>
+    </div>
+    ${historicoAgrupadoCartoes(grupos)}`;
+}

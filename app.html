@@ -238,6 +238,7 @@ body{font-family:var(--font-body);background:var(--creme);color:var(--texto);min
 .kanban-dot.prep{background:#F9A825;}
 .kanban-dot.entrega{background:#43A047;}
 .kanban-empty{font-size:12px;color:var(--texto-muted);text-align:center;padding:24px 8px;opacity:0.7;}
+.hist-mesa summary::-webkit-details-marker{display:none;}
 .kanban-card{
   background:var(--branco);border-radius:12px;padding:14px;margin-bottom:10px;
   border:1px solid var(--creme-borda);box-shadow:0 2px 6px -3px rgba(35,25,20,0.08);
@@ -3639,6 +3640,12 @@ async function carregarHistoricoPeriodo() {
 
   if (lista.length === 0) {
     resultado.innerHTML = `<div class="empty"><div class="empty-ico">📋</div><div class="empty-txt">Nenhum pedido ${abaHistoricoAtual === 'comanda' ? 'de comanda' : 'de delivery'} finalizado nesse período.</div></div>`;
+    return;
+  }
+
+  // Aba Comandas: um cartão por mesa (junta todos os lançamentos da visita)
+  if (abaHistoricoAtual === 'comanda' && typeof historicoAgrupadoAtivo === 'function' && historicoAgrupadoAtivo(restauranteAtual)) {
+    await renderHistoricoAgrupado(lista, inicio, fim, periodoFormatado, resultado);
     return;
   }
 
@@ -7956,7 +7963,7 @@ async function garantirUserIdRestaurante() {
 }
 </script>
 <script src="cardapio.js"></script>
-<script src="pedidos.js?v=20261203c"></script>
+<script src="pedidos.js?v=20261203d"></script>
 <!-- 26/11/2026: impressoras.js (QZ Tray / impressão separada) retirado do sistema: causava problemas nos computadores dos clientes. O arquivo continua no GitHub, só não é mais carregado. -->
 <script src="relatorios.js"></script>
 <script src="financeiro.js?v=20261116a"></script>
