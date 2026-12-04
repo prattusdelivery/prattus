@@ -2168,13 +2168,20 @@ function historicoAgrupadoCartoes(grupos) {
     const horario = g.inicio === g.fim ? _hhmmHist(g.inicio) : `${_hhmmHist(g.inicio)} até ${_hhmmHist(g.fim)}`;
     const dia = new Date(g.inicio).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
     const detalhes = g.pedidos.map(p => {
-      const it = (p.pedido_itens || []).map(i => `${i.quantidade}x ${esc(i.nome)}${i.observacao ? ' <i style="color:var(--texto-muted);">(' + esc(i.observacao) + ')</i>' : ''}`).join(' · ');
-      return `<div style="border-top:1px dashed #ddd;padding:7px 0;font-size:12.5px;">
-        <div style="display:flex;justify-content:space-between;gap:8px;"><span style="color:var(--texto-muted);">${_hhmmHist(_tHist(p.criado_em))} · #${String(p.id).slice(-4).toUpperCase()}</span><b>${_brlHist(p.total)}</b></div>
-        <div>${it}</div></div>`;
+      const linhas = (p.pedido_itens || []).map(i => {
+        const sub = (parseFloat(i.preco) || 0) * (parseInt(i.quantidade) || 0);
+        return `<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #f0ebe4;">
+          <div style="font-size:14px;"><b>${i.quantidade}x</b> ${esc(i.nome)}${i.observacao ? `<div style="font-size:12px;color:var(--texto-muted);margin-top:2px;">${esc(i.observacao)}</div>` : ''}</div>
+          <div style="font-size:13px;white-space:nowrap;color:var(--texto-muted);">${_brlHist(sub)}</div></div>`;
+      }).join('');
+      return `<div style="background:#faf6f1;border:1px solid #eadfd2;border-radius:10px;padding:10px 12px;margin-top:10px;">
+        <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;">
+          <span style="font-size:12.5px;font-weight:700;">🕒 ${_hhmmHist(_tHist(p.criado_em))} <span style="font-weight:500;color:var(--texto-muted);">· pedido #${String(p.id).slice(-4).toUpperCase()}</span></span>
+          <b style="font-size:14px;">${_brlHist(p.total)}</b></div>
+        ${linhas}</div>`;
     }).join('');
     return `
-      <details class="kanban-card hist-mesa" style="margin-bottom:10px;">
+      <details class="kanban-card hist-mesa" style="margin-bottom:10px;" ontoggle="if(this.open){document.querySelectorAll('.hist-mesa[open]').forEach(function(d){if(d!==this)d.open=false}.bind(this))}">
         <summary style="cursor:pointer;list-style:none;">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:6px;">
             <div class="pedido-num">${esc(g.mesa)} <span style="font-weight:500;font-size:12px;color:var(--texto-muted);">· ${n} lançamento${n === 1 ? '' : 's'}</span></div>
@@ -2182,9 +2189,9 @@ function historicoAgrupadoCartoes(grupos) {
           </div>
           <div style="font-size:12px;color:var(--texto-muted);margin-bottom:4px;">${dia} ${horario}</div>
           <div style="font-size:13px;">${resumo}</div>
-          <div style="font-size:12px;color:var(--laranja);margin-top:6px;font-weight:600;">▾ Ver cada lançamento</div>
+          <div style="font-size:12px;color:var(--laranja);margin-top:6px;font-weight:600;">▾ Ver os lançamentos</div>
         </summary>
-        <div style="margin-top:8px;">${detalhes}</div>
+        <div style="margin-top:4px;">${detalhes}</div>
       </details>`;
   }).join('');
 }
