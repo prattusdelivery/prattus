@@ -2102,8 +2102,8 @@ async function renderDashboardNovo(d) {
 }
 
 // ===== HISTÓRICO: UMA MESA = UM CARTÃO (todos os lançamentos da visita juntos) =====
-// Por enquanto só na Demo. Para liberar pra todas as lojas, é só trocar a regra abaixo por "return !!r;".
-function historicoAgrupadoAtivo(r) { return !!(r && r.slug === 'servidelivery-demo'); }
+// Liberado para todas as lojas (03/12/2026).
+function historicoAgrupadoAtivo(r) { return !!r; }
 
 function _tHist(v) { const d = (typeof dataDoBanco === 'function') ? dataDoBanco(v) : new Date(v); return d ? d.getTime() : NaN; }
 
