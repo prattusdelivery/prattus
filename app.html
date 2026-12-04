@@ -2649,7 +2649,13 @@ async function carregarRestaurante() {
     atualizarBotaoNotificacao();
 
     if (meuPapel === 'dono') {
-      if (st.trial) mostrarBannerTrial(st.diasRestantes);
+      let simTeste = null;
+      try { if (data.slug === 'servidelivery-demo') simTeste = new URLSearchParams(location.search).get('simularteste'); } catch (e) {}
+      if (simTeste !== null && simTeste !== '' && !isNaN(parseInt(simTeste, 10))) mostrarAvisoTesteMeioTela(parseInt(simTeste, 10), true);
+      else if (st.trial) {
+        mostrarBannerTrial(st.diasRestantes);
+        mostrarAvisoTesteMeioTela(st.diasRestantes);
+      }
       else if (data.proxima_cobranca) {
         const diasParaCobranca = avisoUltimoDiaAtivo(data) ? diasAteCobranca(data.proxima_cobranca) : Math.ceil((new Date(data.proxima_cobranca) - new Date()) / 86400000);
         if (diasParaCobranca >= 0 && diasParaCobranca <= 5) { mostrarBannerCobranca(diasParaCobranca); mostrarAvisoMeioTela(diasParaCobranca, data.proxima_cobranca); }
@@ -5726,6 +5732,45 @@ function mostrarAvisoMeioTela(dias, iso) {
       '<button id="aviso-mensalidade-depois" style="margin-top:8px;width:100%;background:none;border:none;color:#888;font-size:14px;padding:10px;cursor:pointer;" onclick="fecharAvisoMeioTela()">Lembrar amanhã</button>' +
       '</div>';
     document.body.appendChild(box);
+  }, 2500);
+}
+
+// Aviso no meio da tela nos últimos 3 dias do TESTE GRÁTIS (1x por dia), com botão que já abre o Pix.
+// Todas as lojas. Na Demo dá pra ver com ?simularteste=2 no endereço (simulação, não cobra nada).
+function avisoTesteMeioTelaAtivo(r) { return !!r; }
+let __avisoTesteSimulado = false;
+function mostrarAvisoTesteMeioTela(dias, forcar) {
+  __avisoTesteSimulado = !!forcar;
+  if (!avisoTesteMeioTelaAtivo(restauranteAtual)) return;
+  if (meuPapel !== 'dono') return;
+  if (dias < 0 || dias > 3) return;
+  if (!forcar) { try { if (localStorage.getItem(avisoMeioTelaChave())) return; } catch (e) {} }
+  setTimeout(() => {
+    if (document.getElementById('aviso-mensalidade-meio')) return;
+    if (document.getElementById('termos-tela')) return;
+    let quando;
+    if (dias <= 0) quando = 'termina <b>hoje</b>.';
+    else if (dias === 1) quando = 'termina <b>amanhã</b>.';
+    else quando = 'termina em <b>' + dias + ' dias</b>.';
+    const PR = precosLoja(restauranteAtual);
+    const box = document.createElement('div');
+    box.id = 'aviso-mensalidade-meio';
+    box.style.cssText = 'position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+    box.innerHTML = '<div style="background:#fff;border-radius:18px;max-width:420px;width:100%;padding:28px 24px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.35);font-family:var(--font-body);">' +
+      '<div style="font-size:38px;">🎁</div>' +
+      '<div style="font-size:20px;font-weight:700;margin:8px 0 10px;color:#222;">Seu teste grátis está acabando</div>' +
+      '<div style="font-size:15px;line-height:1.5;color:#444;">Olá! Seu teste grátis do ServiDelivery ' + quando +
+      '<br><br>Para sua loja continuar recebendo pedidos sem parar, assine agora. Dá para pagar por Pix aqui mesmo, é rapidinho. 😊</div>' +
+      '<button id="aviso-teste-pagar" style="margin-top:20px;width:100%;background:#E8590C;color:#fff;border:none;border-radius:12px;padding:13px;font-weight:700;font-size:16px;cursor:pointer;">Pagar agora com Pix — ' + PR.mensalTxt + '/mês</button>' +
+      '<button id="aviso-teste-outras" style="margin-top:8px;width:100%;background:none;border:none;color:#C4522E;font-size:14px;font-weight:600;padding:8px;cursor:pointer;text-decoration:underline;">Outras formas (cartão, boleto ou plano anual)</button>' +
+      '<button id="aviso-mensalidade-depois" style="margin-top:2px;width:100%;background:none;border:none;color:#888;font-size:14px;padding:8px;cursor:pointer;" onclick="fecharAvisoMeioTela()">Lembrar amanhã</button>' +
+      '</div>';
+    document.body.appendChild(box);
+    document.getElementById('aviso-teste-pagar').onclick = function () {
+      if (__avisoTesteSimulado) { toast('Simulação na Demo: aqui abriria o QR Code do Pix. Nada foi cobrado.', 'ok'); return; }
+      iniciarAssinaturaDireto('mensal', this, 'pix_so');
+    };
+    document.getElementById('aviso-teste-outras').onclick = function () { fecharAvisoMeioTela(); irPara('mensalidade'); };
   }, 2500);
 }
 
